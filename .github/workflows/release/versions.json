@@ -12,6 +12,8 @@
   ],
   "README.md": [
     { "pattern": "^# PubNub (.+) for iOS", "cleared": true },
+    { "pattern": ":tag => 'v([0-9]+\\.[0-9]+\\.[0-9]+(\\.[0-9]+)?)'", "cleared": true },
+    { "pattern": "from: \\\"([0-9]+\\.[0-9]+\\.[0-9]+(\\.[0-9]+)?)\\\"", "cleared": true },
     { "pattern": "^\\s{2,}compile group.+pubnub-gson.+version:\\s'(.+)'$", "cleared": false }
   ],
   "VERSION": [

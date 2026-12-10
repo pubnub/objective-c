@@ -1599,9 +1599,9 @@ sdks:
         documentation: https://www.pubnub.com/docs/sdks/objective-c
         distributions:
           - distribution-type: package
-            distribution-repository: CocoaPods
+            distribution-repository: Swift Package
             package-name: PubNub
-            location: https://cocoapods.org/pods/PubNub
+            location: https://github.com/pubnub/objective-c.git
             supported-platforms:
               supported-operating-systems:
                 macOS:
