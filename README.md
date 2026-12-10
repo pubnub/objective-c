@@ -2,7 +2,7 @@
 
 # PubNub Objective-C SDK
 
-[![CocoaPods](https://img.shields.io/cocoapods/v/PubNub.svg)](https://cocoapods.org/pods/PubNub)
+[![GitHub release](https://img.shields.io/github/v/release/pubnub/objective-c)](https://github.com/pubnub/objective-c/releases)
 
 PubNub provides global infrastructure for real-time, interactive applications.
 
@@ -16,15 +16,35 @@ Publish and receive messages in Objective-C. Use this SDK for Objective-C applic
 | --- | --- |
 | Xcode / Objective-C | [Use the Apple platform versions listed in Platform Support](https://www.pubnub.com/docs/sdks/objective-c/platform-support) |
 | Apple platforms | [iOS, macOS, tvOS, and watchOS targets supported by the SDK](https://www.pubnub.com/docs/sdks/objective-c/platform-support) |
-| CocoaPods | Add PubNub 7.x to the Podfile, run `pod install`, and open the generated `.xcworkspace`. |
+| Swift Package Manager | Add the package in Xcode or in `Package.swift`. Existing CocoaPods projects can install from Git by tag. |
 
 ## Installation
 
-Add the following to the application's Podfile:
+Swift Package Manager is the recommended installation method.
+
+### Swift Package Manager
+
+In Xcode, select **File** > **Add Package Dependencies...**, enter `https://github.com/pubnub/objective-c`, select **Up to Next Major Version** with the [latest release](https://github.com/pubnub/objective-c/releases/latest) as the minimum version, and assign the `PubNub` product to your target.
+
+If your project is a Swift package, add PubNub to the `dependencies` in `Package.swift`:
+
+```swift
+dependencies: [
+  .package(url: "https://github.com/pubnub/objective-c", from: "7.1.0")
+]
+```
+
+### CocoaPods
+
+Use this method only in existing CocoaPods projects. CocoaPods Trunk has been read-only since December 2, 2026, so new PubNub versions are no longer published there. The last version on Trunk is 7.1.0.
+
+Install later versions from this repository by tag. Add the following to the application's Podfile:
 
 ```ruby
-pod 'PubNub', '~> 7.0'
+pod 'PubNub', :git => 'https://github.com/pubnub/objective-c.git', :tag => 'v7.1.0'
 ```
+
+A Podfile line such as `pod 'PubNub', '~> 7.0'` resolves against Trunk and never installs a version later than 7.1.0. A Git source installs exactly the tag you set, so version ranges don't apply. To upgrade, change `:tag` to the new version and run `pod install`.
 
 For other installation methods, see [environment setup](https://www.pubnub.com/docs/sdks/objective-c).
 
