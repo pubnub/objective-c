@@ -1648,6 +1648,56 @@ sdks:
                     - arm64-32
                   target-devices:
                     - Apple Watch
+          - distribution-type: package
+            distribution-repository: CocoaPods
+            package-name: PubNub
+            location: https://github.com/pubnub/objective-c.git
+            supported-platforms:
+              supported-operating-systems:
+                macOS:
+                  runtime-version:
+                    - Objective-C 2.0
+                  minimum-os-version:
+                    - macOS 14.6
+                  maximum-os-version:
+                    - macOS 27.0
+                  target-architecture:
+                    - arm64
+                    - x86_64
+                iOS:
+                  runtime-version:
+                    - Objective-C 2.0
+                  minimum-os-version:
+                    - iOS 17.6
+                  maximum-os-version:
+                    - iOS 27.0
+                  target-architecture:
+                    - arm64
+                  target-devices:
+                    - iPhone
+                    - iPad
+                tvOS:
+                  runtime-version:
+                    - Objective-C 2.0
+                  minimum-os-version:
+                    - tvOS 17.6
+                  maximum-os-version:
+                    - tvOS 27.0
+                  target-architecture:
+                    - arm64
+                  target-devices:
+                    - Apple TV
+                watchOS:
+                  runtime-version:
+                    - Objective-C 2.0
+                  minimum-os-version:
+                    - watchOS 10.6
+                  maximum-os-version:
+                    - watchOS 27.0
+                  target-architecture:
+                    - arm64-32
+                  target-devices:
+                    - Apple Watch
 supported-platforms:
   - version: PubNub Objective-C SDK
     platforms:
