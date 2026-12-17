@@ -1,9 +1,14 @@
 ---
 name: objective-c
 scm: github.com/pubnub/objective-c
-version: "7.1.0"
+version: "7.1.1"
 schema: 1
 changelog:
+  - date: 2026-12-17
+    version: v7.1.1
+    changes:
+      - type: bug
+        text: "A client made with `copyWithConfiguration:` now stays connected when the source was connected, so a later subscribe failure is reported as `PNUnexpectedDisconnectCategory` instead of the subscription silently stopping. A copy of a client that lost its subscribe loop (timeout, access denied) restarts with an  initial subscribe and reports `Connected`."
   - date: 2026-11-03
     version: 7.1.0
     changes:
@@ -1482,7 +1487,7 @@ sdks:
           - distribution-type: source
             distribution-repository: GitHub release
             package-name: PubNub.framework
-            location: https://github.com/pubnub/objective-c/archive/refs/tags/v7.1.0.zip
+            location: https://github.com/pubnub/objective-c/archive/refs/tags/v7.1.1.zip
             supported-platforms:
               supported-operating-systems:
                 macOS:
@@ -1541,7 +1546,7 @@ sdks:
           - distribution-type: library
             distribution-repository: GitHub release
             package-name: PubNub.ios.xcframework.tar.gz
-            location: https://github.com/pubnub/objective-c/releases/download/v7.1.0/PubNub.ios.xcframework.tar.gz
+            location: https://github.com/pubnub/objective-c/releases/download/v7.1.1/PubNub.ios.xcframework.tar.gz
             supported-platforms:
               supported-operating-systems:
                 iOS:
@@ -1559,7 +1564,7 @@ sdks:
           - distribution-type: library
             distribution-repository: GitHub release
             package-name: PubNub.macos.framework.tar.gz
-            location: https://github.com/pubnub/objective-c/releases/download/v7.1.0/PubNub.macos.framework.tar.gz
+            location: https://github.com/pubnub/objective-c/releases/download/v7.1.1/PubNub.macos.framework.tar.gz
             supported-platforms:
               supported-operating-systems:
                 macOS:
@@ -1575,7 +1580,7 @@ sdks:
           - distribution-type: library
             distribution-repository: GitHub release
             package-name: PubNub.tvos.xcframework.tar.gz
-            location: https://github.com/pubnub/objective-c/releases/download/v7.1.0/PubNub.tvos.xcframework.tar.gz
+            location: https://github.com/pubnub/objective-c/releases/download/v7.1.1/PubNub.tvos.xcframework.tar.gz
             supported-platforms:
               supported-operating-systems:
                 tvOS:

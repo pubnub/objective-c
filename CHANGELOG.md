@@ -1,3 +1,9 @@
+## v7.1.1
+December 17 2026
+
+#### Fixed
+- A client made with `copyWithConfiguration:` now stays connected when the source was connected, so a later subscribe failure is reported as `PNUnexpectedDisconnectCategory` instead of the subscription silently stopping. A copy of a client that lost its subscribe loop (timeout, access denied) restarts with an  initial subscribe and reports `Connected`.
+
 ## 7.1.0
 November 03 2026
 
