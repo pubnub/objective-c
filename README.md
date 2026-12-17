@@ -30,7 +30,7 @@ If your project is a Swift package, add PubNub to the `dependencies` in `Package
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/pubnub/objective-c", from: "7.1.0")
+  .package(url: "https://github.com/pubnub/objective-c", from: "7.1.1")
 ]
 ```
 
@@ -41,7 +41,7 @@ Use this method only in existing CocoaPods projects. CocoaPods Trunk has been re
 Install later versions from this repository by tag. Add the following to the application's Podfile:
 
 ```ruby
-pod 'PubNub', :git => 'https://github.com/pubnub/objective-c.git', :tag => 'v7.1.0'
+pod 'PubNub', :git => 'https://github.com/pubnub/objective-c.git', :tag => 'v7.1.1'
 ```
 
 A Podfile line such as `pod 'PubNub', '~> 7.0'` resolves against Trunk and never installs a version later than 7.1.0. A Git source installs exactly the tag you set, so version ranges don't apply. To upgrade, change `:tag` to the new version and run `pod install`.
