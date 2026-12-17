@@ -635,8 +635,19 @@ NS_ASSUME_NONNULL_END
     _channelsSet = [subscriber.channelsSet mutableCopy];
     
     if (_channelsSet.count || _channelGroupsSet.count || _presenceChannelsSet.count) {
-        if (subscriber.currentState != PNInitializedSubscriberState) _currentState = PNDisconnectedSubscriberState;
-        else _currentState = PNInitializedSubscriberState;
+        PNSubscriberState sourceState = subscriber.currentState;
+
+        /**
+         * The restore after copy continues the subscribe loop with the inherited time token (non-initial subscribe), and
+         * only a response to an initial subscribe (TT `0`) moves the subscriber to `Connected`. If a `Connected` source
+         * were copied as `Disconnected`, the new subscriber would keep polling but stay `Disconnected` forever: it would
+         * never report `Connected`, and a later subscribe failure (`Disconnected` -> `DisconnectedUnexpectedly` is not an
+         * allowed transition) would not be reported to listeners. Everything needed to be `Connected` is already
+         * inherited (objects, time token), so keep the state without emitting a status.
+         */
+        if (sourceState == PNInitializedSubscriberState || sourceState == PNConnectedSubscriberState) {
+            _currentState = sourceState;
+        } else _currentState = PNDisconnectedSubscriberState;
     }
     
     _cachedObjects = [subscriber.cachedObjects mutableCopy];
@@ -778,7 +789,16 @@ NS_ASSUME_NONNULL_END
                                                       completion:(PNSubscriberCompletionBlock)block {
     __block BOOL isInitialSubscribe;
     [self.lock readAccessWithBlock:^{
-        isInitialSubscribe = restoring && self.currentState == PNInitializedSubscriberState;
+        /**
+         * Restoring subscription from any state other than `Connected` requires an initial subscribe (TT `0`):
+         * only its response moves the subscriber to `Connected`/`Reconnected` and lets it report later failures.
+         * - `Initialized`: initial subscribe has not completed yet.
+         * - `Disconnected`/`DisconnectedUnexpectedly`/`AccessRights...`: previous loop was stopped (the time token may
+         *   be non-zero after timeout or 403), so a non-initial subscribe would resume polling but never leave this
+         *   state. `lastTimeToken` is used to catch up (`keepTimeTokenOnListChange`).
+         * `Connected` source has an active loop state: continue it with the inherited time token.
+         */
+        isInitialSubscribe = restoring && self.currentState != PNConnectedSubscriberState;
     }];
 
     [self subscribe:isInitialSubscribe usingTimeToken:nil withState:nil queryParameters:nil completion:block];

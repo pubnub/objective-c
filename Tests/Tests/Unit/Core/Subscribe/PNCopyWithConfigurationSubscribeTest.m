@@ -118,7 +118,9 @@ static dispatch_queue_t _pendingProtocolsQueue;
 /// Mirror of the PNSubscriberState enum defined in PNSubscriber.m (not exposed in any public/private header).
 static const NSUInteger PNTestInitializedSubscriberState = 0;
 static const NSUInteger PNTestDisconnectedSubscriberState = 1;
+static const NSUInteger PNTestDisconnectedUnexpectedlySubscriberState = 2;
 static const NSUInteger PNTestConnectedSubscriberState = 3;
+static const NSUInteger PNTestAccessRightsErrorSubscriberState = 4;
 
 
 #pragma mark - Private subscriber methods exposure
@@ -257,12 +259,12 @@ NS_ASSUME_NONNULL_END
                   @"Channels should be inherited");
 }
 
-/// Test that `inheritStateFromSubscriber:` sets `Disconnected` state when the source subscriber was previously
-/// connected.
+/// Test that `inheritStateFromSubscriber:` keeps the `Connected` state when the source subscriber was connected.
 ///
-/// When the source has completed a subscribe handshake (state = `Connected`), the new subscriber should start in
-/// `Disconnected` because it needs to re-establish its own connection.
-- (void)testInheritStateSetsDisconnectedWhenSourceWasConnected {
+/// The new subscriber inherits everything needed to be connected (objects, time token) and continues the loop with a
+/// non-initial subscribe, which never moves the subscriber to `Connected`. If it started as `Disconnected`, it would
+/// stay there and a later subscribe failure would not be reported to listeners.
+- (void)testInheritStateKeepsConnectedWhenSourceWasConnected {
     PNSubscriber *source = self.client.subscriberManager;
     [source addChannels:@[@"test-channel"]];
     source.currentState = PNTestConnectedSubscriberState;
@@ -273,12 +275,28 @@ NS_ASSUME_NONNULL_END
                                           callbackQueue:dispatch_get_main_queue()];
     [newClient.subscriberManager inheritStateFromSubscriber:source];
 
-    XCTAssertEqual(newClient.subscriberManager.currentState, PNTestDisconnectedSubscriberState,
-                   @"New subscriber should be Disconnected when source was Connected");
+    XCTAssertEqual(newClient.subscriberManager.currentState, PNTestConnectedSubscriberState,
+                   @"New subscriber should stay Connected when source was Connected");
     XCTAssertTrue([newClient.subscriberManager.channelsSet containsObject:@"test-channel"],
                   @"Channels should be inherited");
     XCTAssertEqualObjects(newClient.subscriberManager.currentTimeToken, @17000000000000000,
                           @"Should inherit the non-zero time token from connected source");
+}
+
+/// Test that `inheritStateFromSubscriber:` sets `Disconnected` when the source was not connected (for example after an
+/// unexpected disconnect) and had objects: the subscription loop was not active.
+- (void)testInheritStateSetsDisconnectedWhenSourceWasDisconnectedUnexpectedly {
+    PNSubscriber *source = self.client.subscriberManager;
+    [source addChannels:@[@"test-channel"]];
+    source.currentState = PNTestDisconnectedUnexpectedlySubscriberState;
+    [self drainSubscriberState:source];
+
+    PubNub *newClient = [PubNub clientWithConfiguration:self.client.configuration
+                                          callbackQueue:dispatch_get_main_queue()];
+    [newClient.subscriberManager inheritStateFromSubscriber:source];
+
+    XCTAssertEqual(newClient.subscriberManager.currentState, PNTestDisconnectedSubscriberState,
+                   @"New subscriber should be Disconnected when source was not connected");
 }
 
 /// Test that `inheritStateFromSubscriber:` copies time tokens from the source.
@@ -632,6 +650,46 @@ NS_ASSUME_NONNULL_END
 }
 
 
+/// Verify that `continueSubscriptionCycleIfRequiredRestoringSubscription:completion:` calls `subscribe:YES` when restoring
+/// and the subscriber is in `PNDisconnectedSubscriberState` with a non-zero time token (copy of a client which lost its
+/// subscribe loop after a timeout or 403). A non-initial subscribe would never leave `Disconnected`.
+- (void)testContinuationUsesInitialSubscribeWhenStateIsDisconnected {
+    PNSubscriber *subscriber = self.client.subscriberManager;
+    [subscriber addChannels:@[@"test-channel"]];
+    subscriber.currentState = PNTestDisconnectedSubscriberState;
+    subscriber.currentTimeToken = @17000000000000000;
+
+    __block BOOL capturedInitialSubscribe = NO;
+    __block BOOL subscribeCalled = NO;
+    id subscriberMock = [self mockForObject:subscriber];
+    OCMStub([subscriberMock subscribe:YES
+                       usingTimeToken:[OCMArg any]
+                            withState:[OCMArg any]
+                      queryParameters:[OCMArg any]
+                           completion:[OCMArg any]])
+        .andDo(^(__unused NSInvocation *invocation) {
+            capturedInitialSubscribe = YES;
+            subscribeCalled = YES;
+        });
+
+    OCMStub([subscriberMock subscribe:NO
+                       usingTimeToken:[OCMArg any]
+                            withState:[OCMArg any]
+                      queryParameters:[OCMArg any]
+                           completion:[OCMArg any]])
+        .andDo(^(__unused NSInvocation *invocation) {
+            capturedInitialSubscribe = NO;
+            subscribeCalled = YES;
+        });
+
+    [subscriber continueSubscriptionCycleIfRequiredRestoringSubscription:YES completion:nil];
+
+    XCTAssertTrue(subscribeCalled, @"subscribe:usingTimeToken:... should have been called");
+    XCTAssertTrue(capturedInitialSubscribe,
+                  @"Continuation from Disconnected state should call subscribe:YES (initial subscribe)");
+}
+
+
 #pragma mark - Tests :: copyWithConfiguration unsubscribe behavior
 
 /// Verify that `copyWithConfiguration:completion:` does **not** trigger an unsubscribe when only `authKey` changes.
@@ -741,6 +799,132 @@ NS_ASSUME_NONNULL_END
 
     XCTAssertTrue(unsubscribeCalled,
                   @"copyWithConfiguration: should unsubscribe from old identity when userID changes");
+}
+
+
+#pragma mark - Tests :: Subscriber state after copyWithConfiguration (end-to-end)
+
+/// Verify that a client copied from a `Connected` source stays `Connected` and reports a later failure of the subscribe
+/// request.
+///
+/// ## Scenario:
+/// 1. Source client is `Connected` with a non-zero time token.
+/// 2. The new client inherits the source state (as `copyWithConfiguration:completion:` does) and restores the subscription:
+///    a long-poll continuation with the inherited time token (non-initial subscribe), which does not change the
+///    subscriber state by itself.
+/// 3. The restore request succeeds and the loop sends the next request.
+/// 4. The next request fails with a network error.
+///
+/// ## Expected:
+/// The new subscriber is `Connected` (it was `Disconnected` before the fix) and listeners receive
+/// `PNUnexpectedDisconnectCategory` (the `Disconnected -> DisconnectedUnexpectedly` transition is not allowed, so the
+/// failure was silently dropped before the fix).
+- (void)testCopyFromConnectedClientStaysConnectedAndReportsLaterSubscribeFailure {
+    PubNub *newClient = [self copyOfClientInState:PNTestConnectedSubscriberState];
+
+    XCTAssertEqual(newClient.subscriberManager.currentState, PNTestConnectedSubscriberState,
+                   @"Copy of a connected client should start Connected");
+
+    [newClient.subscriberManager continueSubscriptionCycleIfRequiredRestoringSubscription:YES completion:nil];
+
+    // Complete the restore request.
+    [self waitForCondition:^BOOL {
+        return [PNSlowSubscribeProtocol pendingCount] > 0;
+    } withTimeout:3.0 description:@"Restore subscribe request should be in-flight"];
+    [PNSlowSubscribeProtocol completeAllPendingWithSuccess];
+
+    XCTAssertEqual(newClient.subscriberManager.currentState, PNTestConnectedSubscriberState,
+                   @"Copy of a connected client should stay Connected after the restore response");
+
+    XCTestExpectation *unexpectedDisconnectExpectation =
+        [self expectationWithDescription:@"Should receive PNUnexpectedDisconnectCategory"];
+    unexpectedDisconnectExpectation.assertForOverFulfill = YES;
+    [self addStatusHandlerForClient:newClient withBlock:^(PubNub *client, PNSubscribeStatus *status, BOOL *remove) {
+        if (status.category == PNUnexpectedDisconnectCategory) {
+            *remove = YES;
+            [unexpectedDisconnectExpectation fulfill];
+        }
+    }];
+
+    // The subscribe loop continues with the next long-poll request. Fail it.
+    [self waitForCondition:^BOOL {
+        return [PNSlowSubscribeProtocol pendingCount] > 0;
+    } withTimeout:3.0 description:@"Next long-poll request should be in-flight"];
+    NSError *networkError = [NSError errorWithDomain:NSURLErrorDomain
+                                                code:NSURLErrorNetworkConnectionLost
+                                            userInfo:nil];
+    [PNSlowSubscribeProtocol completeAllPendingWithError:networkError];
+
+    [self waitForExpectations:@[unexpectedDisconnectExpectation] timeout:5.0];
+}
+
+/// Verify that a copy of a client whose subscribe loop was stopped by a 403 reaches `Connected` once the restore request
+/// succeeds.
+///
+/// The source keeps a non-zero time token after `403`. A non-initial restore would resume polling but never leave the
+/// inherited `Disconnected` state. The restore must be an initial subscribe (time token reset, catch-up through the last
+/// time token) so the response moves the subscriber to `Connected`.
+- (void)testCopyAfterAccessDeniedReachesConnected {
+    [self verifyCopyOfClientInState:PNTestAccessRightsErrorSubscriberState reachesConnected:@"AccessRights"];
+}
+
+/// Verify that a copy of a client whose subscribe loop was stopped by an unexpected disconnect (for example timeout) reaches
+/// `Connected` once the restore request succeeds.
+- (void)testCopyAfterUnexpectedDisconnectReachesConnected {
+    [self verifyCopyOfClientInState:PNTestDisconnectedUnexpectedlySubscriberState
+                   reachesConnected:@"DisconnectedUnexpectedly"];
+}
+
+/// Copy a client which is in `sourceState` with a non-zero time token, restore the subscription and verify that the new
+/// subscriber becomes `Connected` after the restore request succeeds.
+- (void)verifyCopyOfClientInState:(NSUInteger)sourceState reachesConnected:(NSString *)stateName {
+    PubNub *newClient = [self copyOfClientInState:sourceState];
+
+    [newClient.subscriberManager continueSubscriptionCycleIfRequiredRestoringSubscription:YES completion:nil];
+
+    [self waitForCondition:^BOOL {
+        return [PNSlowSubscribeProtocol pendingCount] > 0;
+    } withTimeout:3.0 description:@"Restore subscribe request should be in-flight"];
+    [PNSlowSubscribeProtocol completeAllPendingWithSuccess];
+
+    [self waitForCondition:^BOOL {
+        return newClient.subscriberManager.currentState == PNTestConnectedSubscriberState;
+    } withTimeout:3.0 description:[NSString stringWithFormat:@"Copy of %@ client should become Connected", stateName]];
+}
+
+/// Create a new client the way `copyWithConfiguration:completion:` does (inherit subscriber state and listeners) from
+/// `self.client` which has a channel, a non-zero time token and is in `sourceState`. The new client uses a transport
+/// which holds subscribe requests (see `PNSlowSubscribeProtocol`) and has request retry disabled.
+- (PubNub *)copyOfClientInState:(NSUInteger)sourceState {
+    PNSubscriber *source = self.client.subscriberManager;
+    [source addChannels:@[@"test-channel"]];
+    source.currentState = sourceState;
+    source.currentTimeToken = @17000000000000000;
+    [self drainSubscriberState:source];
+
+    PNConfiguration *newConfig = [self.client.configuration copy];
+    // Retry would delay a failure report by minutes.
+    newConfig.requestRetry = nil;
+    PubNub *newClient = [PubNub clientWithConfiguration:newConfig callbackQueue:dispatch_get_main_queue()];
+    [newClient.subscriberManager inheritStateFromSubscriber:source];
+    [newClient.listenersManager inheritStateFromListener:self.client.listenersManager];
+    [newClient removeListener:(id <PNEventsListener>)self.client];
+
+    PNURLSessionTransport *transport = [PNURLSessionTransport new];
+    PNTransportConfiguration *transportConfig = [PNTransportConfiguration new];
+    transportConfig.maximumConnections = 1;
+    [transport setupWithConfiguration:transportConfig];
+
+    NSURLSessionConfiguration *sessionConfig = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    sessionConfig.protocolClasses = @[[PNSlowSubscribeProtocol class]];
+    NSOperationQueue *opQueue = [NSOperationQueue new];
+    opQueue.maxConcurrentOperationCount = 1;
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:sessionConfig delegate:nil delegateQueue:opQueue];
+    [transport setValue:session forKey:@"session"];
+    newClient.subscriptionNetwork = transport;
+    [self trackLiveClient:newClient transport:transport];
+
+    return newClient;
 }
 
 
